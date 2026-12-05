@@ -9,7 +9,7 @@ export const OPERATIONS = [
   {mode:6,name:'Histogram equalization',family:'global reduction'},
 ];
 export const PROFILES={
-  quick:{label:'Quick',samples:1,calibrationTimeoutMs:12000,maxPerStrategyMs:12000},
+  quick:{label:'Quick',samples:1,calibrationTimeoutMs:60000,maxPerStrategyMs:60000},
   balanced:{label:'Balanced',samples:3,calibrationTimeoutMs:20000,maxPerStrategyMs:25000},
   thorough:{label:'Thorough',samples:5,calibrationTimeoutMs:35000,maxPerStrategyMs:50000},
 };

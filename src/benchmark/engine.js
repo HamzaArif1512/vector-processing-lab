@@ -21,7 +21,7 @@ function runMessage(worker,payload,signal,timeoutMs){
     try{const buffer=payload.buffer;worker.postMessage(payload,buffer?[buffer]:[]);}catch(e){finish(e);}
   });
 }
-function spawn(signal,timeoutMs=12000){
+function spawn(signal,timeoutMs=60000){
   check(signal);
   const worker=new Worker(new URL('../runner.worker.js',import.meta.url),{type:'module'});
   return new Promise((resolve,reject)=>{
