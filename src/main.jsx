@@ -5,6 +5,7 @@ import { MODES } from './processing';
 import { runStudio, Cancelled } from './benchmark/engine.js';
 import './styles.css';
 import BenchmarkLab from './benchmark/BenchmarkLab.jsx';
+import './ui-polish.css';
 
 function makeDemo() {
   const canvas = document.createElement('canvas');
@@ -81,47 +82,12 @@ function App() {
     finally{if(studioAbort.current===abort){studioAbort.current=null;setRunning(false);}}
   };
   const cancelStudio=()=>{studioAbort.current?.abort();setStudioProgress('Cancelling active workers…');};
-  // useEffect(()=>{if(results&&output.current){output.current.width=results.image.width;output.current.height=results.image.height;output.current.getContext('2d').putImageData(results.image,0,0)}},[results]);
-  
-useEffect(() => {
-  if (!results || !output.current) return;
-
-  const canvas = output.current;
-  const ctx = canvas.getContext('2d');
-
-  // Set the canvas dimensions.
-  canvas.width = results.image.width;
-  canvas.height = results.image.height;
-
-  // Draw the processed image.
-  ctx.putImageData(results.image, 0, 0);
-
-  // Verify that the processed image was drawn.
-  const displayedImage = ctx.getImageData(
-    0,
-    0,
-    canvas.width,
-    canvas.height
-  );
-
-  let maxDifference = 0;
-
-  for (let i = 0; i < displayedImage.data.length; i++) {
-    maxDifference = Math.max(
-      maxDifference,
-      Math.abs(
-        displayedImage.data[i] - results.image.data[i]
-      )
-    );
-  }
-
-  console.log("Canvas rendering diagnostic:", {
-    width: canvas.width,
-    height: canvas.height,
-    maxRenderingDifference: maxDifference
-  });
-
-}, [results,workspace]);
+  useEffect(()=>{
+    if(!results||!output.current)return;
+    const canvas=output.current;
+    canvas.width=results.image.width;canvas.height=results.image.height;
+    canvas.getContext('2d').putImageData(results.image,0,0);
+  },[results,workspace]);
 
   useEffect(()=>{
     if(!previewImage||results||!output.current)return;
@@ -134,12 +100,12 @@ useEffect(() => {
   const measured = result => result?.[timing] ?? 0;
   const fastest=results?Math.min(...results.results.map(measured)):0;
   return <div className="app">
-    <header className="topbar"><a className="brand" href="#"><span className="brandmark"><Layers size={21}/></span><span>vector<span className="brandaccent">lab</span><small> / COMPUTE STUDIO</small></span></a><div className="top-right"><span className="status"><i/> LOCAL PROCESSING</span><a href="https://github.com/new" target="_blank" rel="noreferrer" className="headerlink"><Github size={17}/> Publish on GitHub</a></div></header>
-    <main><div className="hero"><div className="eyebrow"><span className="eyedot"/> PARALLEL COMPUTING PLAYGROUND <span className="version">V 0.1</span></div><h1>See the speed.<br/><span>Understand the compute.</span></h1><p>Process real images with scalar C, SIMD128 and parallel Web Workers. Same pixels, different execution strategies. Benchmarked in your browser.</p><div className="mini-facts"><span><Cpu size={15}/> WebAssembly</span><span><Zap size={15}/> SIMD128</span><span><Layers size={15}/> Multithreading</span></div></div>
+    <header className="topbar"><a className="brand" href="#"><span className="brandmark"><Layers size={21}/></span><span>vector<span className="brandaccent">lab</span><small> / COMPUTE STUDIO</small></span></a><div className="top-right"><span className="status"><i/> LOCAL PROCESSING</span><a href="https://github.com/HamzaArif1512/vector-processing-lab" target="_blank" rel="noreferrer" className="headerlink"><Github size={17}/> View on GitHub</a></div></header>
+    <main><div className="hero"><div className="eyebrow"><span className="eyedot"/> PARALLEL COMPUTING PLAYGROUND <span className="version">V 0.1</span></div><h1>See the speed.<br/><span>Understand the compute.</span></h1><p>Process real images with scalar C, SIMD128 and parallel Web Workers. Same pixels, different execution strategies. Benchmarked in your browser.</p><div className="mini-facts"><span><Cpu size={15}/> WebAssembly</span><span><Zap size={15}/> SIMD128</span><span><Layers size={15}/> Web Workers</span></div></div>
       <div className="lab-nav" role="tablist" aria-label="VectorLab workspaces"><button role="tab" aria-selected={workspace==='studio'} className={workspace==='studio'?'active':''} onClick={()=>setWorkspace('studio')}><ImageIcon size={16}/> Image Studio</button><button role="tab" aria-selected={workspace==='lab'} className={workspace==='lab'?'active':''} onClick={()=>setWorkspace('lab')}><Activity size={16}/> Benchmark Lab</button></div>
       {workspace==='studio' ? <>
       <div className="layout"><section className="workspace"><div className="sectionhead"><div><div className="sectiontag">01 / INPUT & OUTPUT</div><h2>Image workspace</h2></div><button className="secondary" onClick={()=>fileInput.current?.click()}><UploadCloud size={16}/> Upload image</button><input ref={fileInput} type="file" accept="image/*" hidden onChange={handleFile}/></div>
-        <div className="imagegrid"><div className="imagecard"><div className="imghead"><span>ORIGINAL</span><span className="muted">{source?.width} × {source?.height}</span></div><div className="canvaswrap"><canvas ref={original}/></div><div className="imgfoot"><ImageIcon size={14}/><span title={sourceName}>{sourceName}</span></div></div><div className="imagecard"><div className="imghead"><span>PROCESSED</span><span className="processed-tag">{results?MODES[mode].label:previewImage?'Preview · verifying strategies':'Awaiting run'}</span></div><div className="canvaswrap"><canvas ref={output}/>{!results&&!previewImage&&<div className="placeholder"><Zap size={23}/><span>Ready to process</span></div>}</div><div className="imgfoot"><span>{results?`Verified · ${results.actualWidth} × ${results.actualHeight} px · ${results.studioProfile}`:previewImage?'Preview ready · measuring remaining strategies': 'The output will appear here'}</span><button className="icon-btn" disabled={!results} onClick={download} title="Save processed PNG"><Download size={16}/></button></div></div></div>
+        <div className="imagegrid"><div className="imagecard"><div className="imghead"><span>ORIGINAL</span><span className="muted">{source?.width} × {source?.height}</span></div><div className="canvaswrap"><canvas ref={original}/></div><div className="imgfoot"><ImageIcon size={14}/><span title={sourceName}>{sourceName}</span></div></div><div className="imagecard"><div className="imghead"><span>PROCESSED</span><span className="processed-tag">{results?MODES[mode].label:previewImage?'Preview · verifying strategies':'Awaiting run'}</span></div><div className="canvaswrap"><canvas ref={output}/>{!results&&!previewImage&&<div className="placeholder"><Zap size={23}/><span>Ready to process</span></div>}</div><div className="imgfoot"><span>{results?`Verified · ${results.actualWidth} × ${results.actualHeight} px · ${results.studioProfile}`:previewImage?'Preview ready · measuring remaining strategies': 'The output will appear here'}</span><button className="icon-btn" aria-label="Save processed PNG" disabled={!results} onClick={download} title="Save processed PNG"><Download size={16}/></button></div></div></div>
         <div className="controls"><div className="control-title"><div className="sectiontag">02 / CONFIGURATION</div><h2>Experiment settings</h2></div><div className="control-row"><label>Image operation<select value={mode} onChange={e=>{setMode(Number(e.target.value));setResults(null);setPreviewImage(null)}}>{MODES.map(x=><option value={x.value} key={x.value}>{x.label}</option>)}</select><small>{MODES[mode].summary}</small></label>
     {mode === 5 && <label>Median kernel size<select value={medianSize} onChange={e=>{setMedianSize(Number(e.target.value));setResults(null)}}>{[3,5,7].map(k=><option value={k} key={k}>{k} × {k}</option>)}</select><small>Odd window · independent RGB medians</small></label>}
     {mode === 2 && <label>Brightness ({brightness > 0 ? '+' : ''}{brightness})<input type="range" min="-100" max="100" step="5" value={brightness} onChange={e=>{setBrightness(Number(e.target.value));setResults(null)}}/><small>Negative darkens · positive brightens</small></label>}

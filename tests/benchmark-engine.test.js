@@ -34,6 +34,9 @@ test('all four execution modes complete and workers are terminated',async()=>{
  assert.equal(result.status,'completed');assert.equal(result.strategies.length,4);assert.equal(result.maxDifference,0);
  assert.deepEqual(result.strategies.map(s=>s.kernel.n),[3,3,3,3]);assert.ok(FakeWorker.terminated>=5);
  assert.ok(result.strategies[3].efficiency>0);
+ assert.equal(result.measurementOrder.length,3);
+ for(const round of result.measurementOrder)assert.equal(new Set(round).size,4);
+ assert.notDeepEqual(result.measurementOrder[0],result.measurementOrder[1]);
 });
 test('histogram global stage uses shared LUT and outputs agree across partitions',async()=>{
  const job=buildPlan({modes:[6],workers:[4]})[0];const result=await measureJob({image:image(),job,profile:'quick'});

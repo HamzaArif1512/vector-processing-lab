@@ -1,0 +1,30 @@
+main{padding-top:40px}
+.hero{margin-bottom:28px}
+.lab-nav{margin-bottom:20px}
+.layout{gap:16px}
+.controls{margin-top:16px;padding:19px}
+.benchmark-box{min-height:300px;padding:17px}
+.empty-state{padding-top:10px}
+.empty-state .emptyskeleton{margin-top:14px}
+.method{margin-top:16px;padding:17px}
+.methodrow{margin-top:16px}
+.bench-root{gap:14px}
+.bench-heading{margin:0 0 2px}
+.bench-columns,.bench-right{gap:14px}
+.bench-panel{padding:18px}
+.bench-section-header{margin-bottom:15px}
+.bench-divider{margin:18px 0}
+.bench-chart-list{max-height:340px}
+.bench-measurement-order{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:12px;color:#8da5b6;font-size:10px;line-height:1.5}
+.bench-measurement-order strong{color:#c4d6e2}
+@media(max-width:950px){
+  main{padding-top:32px}
+  .bench-columns,.bench-right{gap:12px}
+}
+@media(max-width:580px){
+  main{padding-top:26px}
+  .hero{margin-bottom:23px}
+  .lab-nav{margin-bottom:17px}
+  .controls,.bench-panel{padding:15px}
+  .benchmark-box{min-height:0}
+}

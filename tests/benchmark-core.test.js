@@ -30,3 +30,9 @@ test('PSNR and differences',()=>{
 test('CSV escapes formulas and quotes as data',()=>{
  const csv=formatCSV([{name:'A, "B"',status:'skipped',timestamp:'2026-01-01',note:'test'}]);assert.match(csv,/"A, ""B"""/);
 });
+test('CSV includes calibration and randomized measurement order',()=>{
+ const csv=formatCSV([{name:'gray',status:'completed',measurementOrder:[['SIMD WASM','Scalar WASM']],calibrationMs:1.5,
+   strategies:[{label:'Scalar WASM',kernel:{n:1},wall:{n:1}}]}]);
+ assert.match(csv,/calibrationMs/);assert.match(csv,/measurementOrder/);
+ assert.match(csv,/SIMD WASM > Scalar WASM/);
+});

@@ -2,3 +2,7 @@ node_modules/
 dist/
 .DS_Store
 .vercel/
+native/vectorlab-native
+native/vectorlab-native.exe
+playwright-report/
+test-results/

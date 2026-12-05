@@ -1,18 +1,17 @@
 # VectorLab — SIMD & Parallel Image Processing
 
-A browser-based, Vercel-ready project comparing **scalar WebAssembly**, **SIMD128 WebAssembly**, and **parallel Web Workers** on exactly the same image pixels.
+VectorLab is a browser-based image-processing lab for comparing scalar WebAssembly, WebAssembly SIMD128, and parallel Web Workers. A companion native CLI adds scalar, AVX2, and OpenMP comparisons for selected filters. Processing is local; uploaded images are not sent to a server.
 
-## Current features
-- React + Vite dashboard with original/processed image preview
-- Upload JPG/PNG/WebP/etc. (downscaled to maximum dimension 1800px)
-- Grayscale, invert colors, and increase brightness by 40
-- Native C compiled to SIMD128-enabled `.wasm` and a scalar C baseline in the *same module*
-- Configurable 2/4/6/8 Web Workers, each running the scalar WASM baseline on its slice of image rows
-- Pixel-exact verification of all three outputs (fails rather than reporting inaccurate results)
-- Benchmark chart and SIMD-to-scalar speedup; download processed PNG
-- No external API, user images remain in the browser
+## Features
 
-## Run locally
+- React + Vite interface with image upload, original/processed previews, and PNG download.
+- Seven operations: grayscale, inversion, brightness, Gaussian blur, Sobel edges, median filtering, and histogram equalization.
+- Four browser strategies: scalar WASM, SIMD128 WASM, parallel scalar workers, and parallel SIMD workers.
+- Output verification, filter halos across worker partitions, adjustable workloads, and transparent timing methodology.
+- Benchmark Lab with configurable algorithms, sizes, kernels, worker counts, noise, repeat profiles, cancellation, resume, scaling charts, and CSV/JSON/HTML exports.
+- Native C++ CLI for grayscale and brightness, comparing scalar, AVX2, OpenMP scalar, and OpenMP + AVX2. Native outputs are checked against the scalar result and exported to CSV.
+
+## Run the web app
 
 Requires Node.js 20.19+ or 22.12+.
 
@@ -21,57 +20,60 @@ npm install
 npm run dev
 ```
 
-Visit the URL Vite prints (usually http://localhost:5173).
+Open the local URL printed by Vite. Try the built-in demo image or upload a JPG, PNG, WebP, or another browser-supported image. The Studio limits the longest image edge to 1800 pixels.
 
-To test the core WebAssembly implementation:
+## Run the native benchmark
+
+Requires x86 GCC or Clang with C++17 and OpenMP support. AVX2 is detected at runtime; x86 systems without AVX2 still run scalar and OpenMP scalar strategies.
+
+Build:
+
+```powershell
+.\native\build.ps1
+```
+
+Or on x86-64 Linux/macOS with GCC and OpenMP installed:
+
+```bash
+bash native/build.sh
+```
+
+The CLI accepts binary PPM (P6, max channel value 255) images:
+
+```powershell
+.\native\vectorlab-native.exe --input image.ppm --output results.csv --threads 4 --samples 7 --brightness 40
+```
+
+Options are `--input` (required), `--output`, `--threads` (1–256), `--samples` (1–1000), and `--brightness` (-100–100). The CSV records each strategy's median/min/max latency, speedup, checksum, compiler, and available CPU features. Grayscale uses the same integer luminance weights as the browser implementation. Native and browser CSVs are separate because their execution environments and timing scopes differ.
+
+## Test and build
 
 ```bash
 npm test
-```
-
-To build and preview the deployable version:
-
-```bash
+node ./node_modules/@playwright/test/cli.js install chromium
+npm run test:e2e
 npm run build
 npm run preview
 ```
 
-## Deploy to Vercel
+The Node test suite covers WASM filters, benchmark calculations, worker partitioning, and the native CLI (the native test skips if `g++` is unavailable). Playwright smoke tests cover image upload, processing, cancellation, PNG download, and a benchmark CSV export.
 
-1. Push this directory to a GitHub repository.
-2. Vercel → New Project → Import repository.
-3. Select Vite (usually auto-detected), build command `npm run build`, output directory `dist`.
-4. Deploy. No server or environment variables required.
+## Deploy
 
-`public/filters.wasm` is *already compiled and included*: **Vercel does not need Clang or Emscripten** during deploy.
+Deploy to Vercel as a standard Vite project with `npm run build` and `dist` as the output directory. `public/filters.wasm` is already built and committed, so deployment does not require a C/Clang toolchain.
 
-To rebuild WebAssembly on Linux/macOS with Clang 17+ and `wasm32` linker available:
+To rebuild WebAssembly locally on Linux/macOS with Clang 17+ and a `wasm32` linker:
 
 ```bash
 bash scripts/build-wasm.sh
 ```
 
-## Benchmark methodology and limitations
+## Benchmark methodology
 
-- The scalar and SIMD modes are both compiled from the same C source file with Clang `-O3`; the SIMD function uses explicit `wasm_simd128.h` intrinsics. This enables a direct comparison of algorithmic strategies, but a compiler may also optimize scalar code.
-- Each single-worker mode runs seven repetitions, reloading original pixels before each, and displays the **median kernel execution time**. Image loading, decoding, and display are excluded.
-- Parallel mode divides complete image rows across multiple independent Web Workers and uses scalar WASM; **its displayed latency is wall-clock time including worker messaging and result transfer**. This is not an apples-to-apples pure-kernel comparison with the scalar/SIMD times. The browser worker pool is initialized before that measurement.
-- Comparisons depend on device, browser, thermal state, image dimensions, and workload. Small images can be so fast that the timer is noisy. Run repeated trials on larger images.
-- No claim of GPU acceleration or AVX2 in the deployed browser: **WebAssembly SIMD128 is a browser-facing SIMD instruction set**, distinct from native x86 AVX2. A standalone AVX2 C++ backend would be a separate build.
-- Browser worker row processing is independent for the current per-pixel operations. A future Gaussian blur / Sobel filter needs halo rows at chunk boundaries.
-
-### Benchmark interpretation
-
-- **Scalar WASM** processes pixels with the scalar C implementation; **SIMD WASM** uses WebAssembly SIMD128 intrinsics.
-- Parallel modes distribute rows across independent Web Workers, each with its own WASM instance. SIMD + parallel combines both strategies; it is not shared-memory threading.
-- Gaussian blur workers receive halo rows around their owned rows because each output pixel depends on neighboring pixels. Only owned rows are merged back.
-- The results panel separates **kernel execution time** (the median processing time reported by workers; parallel time is the maximum concurrent worker time) from **end-to-end execution time** (dispatch, transfers, processing, and result collection).
-- Small images may be slower in parallel because worker scheduling and message transfers dominate. Browser timings also vary with CPU, system load, browser optimization, and image size.
-
-## Suggested next milestones
-
-1. Add Gaussian blur and Sobel edge detection with border handling and chunk halo rows.
-2. Add repeated full-pipeline trials for the parallel mode with median wall-clock results, and a separate kernel-only throughput metric.
-3. Build combined SIMD + Web Workers mode (each worker runs SIMD WASM).
-4. Add exportable benchmark CSV, plots across resolutions, speedup and efficiency.
-5. Add native C++ AVX2 CLI comparison for coursework if desired (runs outside Vercel).
+- Browser benchmark jobs use identical image pixels and filter parameters across strategies. A scalar calibration supplies a correctness reference and is excluded from timed samples.
+- Each timed round uses a deterministic, job-specific shuffled strategy order to reduce fixed-order bias. Actual order and calibration time are recorded in the results.
+- Kernel timings exclude worker warm-ups; first-round wall-clock timing includes warm-up overhead, dispatch, and transfers. Quick/Balanced/Thorough profiles use up to 1/3/5 timed samples; adaptive limits may result in fewer samples, which are recorded.
+- Single-worker kernel time excludes message transfer. Parallel kernel time is the slowest worker's kernel duration (or the sum of stage maxima for histogram equalization). Wall time includes dispatch, transfer, compute, and result collection. Worker initialization and image resizing are reported/excluded separately.
+- Parallel workers each use a WASM instance and their own transferred image slices; this is not shared-memory WASM threading. Neighborhood filters receive halo rows to preserve output at chunk boundaries.
+- Browser SIMD is WebAssembly SIMD128, not native x86 AVX2. Native CLI timing covers only native kernel execution after input decoding and warm-up. Compare results within a backend and treat cross-backend ratios cautiously.
+- Timings depend on the machine, browser/compiler, workload, thermal state, and system load. Small images may be slower in parallel because coordination dominates. CSVs and reports include methodology and environment details to support reproducibility, not identical timings.

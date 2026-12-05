@@ -5,7 +5,19 @@ export class Cancelled extends Error {constructor(){super('Benchmark cancelled')
 class TimedOut extends Error {constructor(ms){super(`A worker exceeded the ${Math.round(ms/1000)} s execution safeguard.`);this.name='TimeoutError';}}
 function check(signal){if(signal?.aborted)throw new Cancelled();}
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
-function percentileTime(values){return summarize(values).medianMs;}
+function orderForRound(definitions, jobId, round) {
+  let state = 2166136261;
+  for (const char of `${jobId}:${round}`) {
+    state = Math.imul(state ^ char.charCodeAt(0), 16777619) >>> 0;
+  }
+  const ordered = [...definitions];
+  for (let i = ordered.length - 1; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = state % (i + 1);
+    [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+  }
+  return ordered;
+}
 function runMessage(worker,payload,signal,timeoutMs){
   check(signal);
   return new Promise((resolve,reject)=>{
@@ -91,7 +103,7 @@ export async function measureJob({image,job,profile='balanced',noiseDensity=0,se
   const policy=PROFILES[profile];if(!policy)throw Error('Unknown measurement profile');
   const start=performance.now(),all=[];
   const record={id:job.id,name:job.name,description:job.description,mode:job.mode,parameters:job.parameters,resolution:job.resolution,workers:job.workers,
-    width:image.width,height:image.height,noiseDensity,seed,profile,timestamp:new Date().toISOString(),status:'running',strategies:[],maxDifference:null,setupMs:0,note:''};
+    width:image.width,height:image.height,noiseDensity,seed,profile,timestamp:new Date().toISOString(),status:'running',strategies:[],maxDifference:null,setupMs:0,calibrationMs:0,measurementOrder:[],note:''};
   try{
     check(signal);
     const noisy=saltPepper(image,noiseDensity,seed);
@@ -106,39 +118,75 @@ export async function measureJob({image,job,profile='balanced',noiseDensity=0,se
       {label:`Parallel SIMD (${concurrency})`,simd:true,parallel:true},
     ];
     record.setupMs+=performance.now()-beginSetup;
-    let others=null,baseline=null;
-    for(let i=0;i<definitions.length;i++){
-      check(signal);
-      if(i>0 && budgetRemainingMs-(performance.now()-start)<2500){record.status='skipped';record.note='Batch time budget exhausted before all four strategies finished.';return record;}
-      const d=definitions[i];onProgress(`Measuring ${d.label} · ${job.name}`);
-      if(d.parallel&&!others){const t=performance.now();others=await Promise.all(Array.from({length:concurrency},()=>spawn(signal)));all.push(...others);record.setupMs+=performance.now()-t;}
-      const pool=d.parallel?others:[solo];
-      const kernels=[],walls=[];
-      const remaining=()=>budgetRemainingMs-(performance.now()-start);
-      // A finite timeout protects the UI from a multi-minute kernel. It terminates the worker pool on failure.
-      const timeout=Math.max(1500,Math.min(policy.calibrationTimeoutMs,remaining()));
-      const first=await executeOnce(pool,noisy,job.mode,job.parameters,d.simd,signal,timeout,1);
-      kernels.push(first.kernelMs);walls.push(first.wallMs);
-      if(i===0){
-        baseline=first.image;
-        if(first.wallMs>policy.maxPerStrategyMs){record.note='Scalar calibration exceeded the profile cap; skipped remaining strategies.';record.status='skipped';return record;}
-      }else{
-        const delta=maximumDifference(baseline,first.image);
-        record.maxDifference=Math.max(record.maxDifference??0,delta);
-      }
-      const maxSamples=policy.samples;
-      for(let j=1;j<maxSamples;j++){
-        check(signal);
-        if(remaining()<=1500||kernels.reduce((a,b)=>a+b,0)+first.wallMs>policy.maxPerStrategyMs)break;
-        if((j+1)*Math.max(first.wallMs,2)>Math.min(policy.maxPerStrategyMs,remaining()))break;
-        const run=await executeOnce(pool,noisy,job.mode,job.parameters,d.simd,signal,Math.max(1500,Math.min(policy.calibrationTimeoutMs,remaining())),0);
-        kernels.push(run.kernelMs);walls.push(run.wallMs);
-      }
-      record.strategies.push({label:d.label,parallel:d.parallel,simd:d.simd,kernel:summarize(kernels),wall:summarize(walls)});
-      onProgress(`${d.label}: ${kernels.length} sample${kernels.length!==1?'s':''}`);
-      if(i===0)record.psnrDb=(job.mode===5&&noiseDensity>0)?psnr(image,baseline):null;
-      await tick();
+    const remaining=()=>budgetRemainingMs-(performance.now()-start);
+    onProgress(`Calibrating scalar output · ${job.name}`);
+    const calibrationStart=performance.now();
+    const calibration=await executeOnce([solo],noisy,job.mode,job.parameters,false,signal,
+      Math.max(1500,Math.min(policy.calibrationTimeoutMs,remaining())),1);
+    const baseline=calibration.image;
+    record.calibrationMs=performance.now()-calibrationStart;
+    if(calibration.wallMs>policy.maxPerStrategyMs){
+      record.note='Scalar calibration exceeded the profile cap; skipped remaining strategies.';
+      record.status='skipped';
+      return record;
     }
+    if(remaining()<3000){
+      record.note='Batch time budget exhausted during scalar calibration.';
+      record.status='skipped';
+      return record;
+    }
+
+    const setupStart=performance.now();
+    const others=await Promise.all(Array.from({length:concurrency},()=>spawn(signal)));
+    all.push(...others);
+    record.setupMs+=performance.now()-setupStart;
+    const samples=new Map(definitions.map(d=>[d.label,{kernels:[],walls:[],firstWallMs:0}]));
+    const firstImages=new Map();
+    let exhausted=false;
+    for(let round=0;round<policy.samples;round++){
+      const order=orderForRound(definitions,job.id,round);
+      const completedOrder=[];
+      for(const d of order){
+        check(signal);
+        const bucket=samples.get(d.label);
+        if(bucket.kernels.length) {
+          const projected=(bucket.walls.reduce((sum,value)=>sum+value,0)+Math.max(bucket.firstWallMs,2));
+          if(projected>policy.maxPerStrategyMs)continue;
+        }
+        if(remaining()<=1500){exhausted=true;break;}
+        const pool=d.parallel?others:[solo];
+        onProgress(`Measuring ${d.label} · ${job.name} · round ${round+1}/${policy.samples}`);
+        const timeout=Math.max(1500,Math.min(policy.calibrationTimeoutMs,remaining()));
+        const result=await executeOnce(pool,noisy,job.mode,job.parameters,d.simd,signal,timeout,bucket.kernels.length?0:1);
+        if(!bucket.kernels.length)bucket.firstWallMs=result.wallMs;
+        bucket.kernels.push(result.kernelMs);
+        bucket.walls.push(result.wallMs);
+        completedOrder.push(d.label);
+        if(!firstImages.has(d.label)){
+          firstImages.set(d.label,result.image);
+          const delta=maximumDifference(baseline,result.image);
+          record.maxDifference=Math.max(record.maxDifference??0,delta);
+        }
+        onProgress(`${d.label}: ${bucket.kernels.length} sample${bucket.kernels.length!==1?'s':''}`);
+        await tick();
+      }
+      record.measurementOrder.push(completedOrder);
+      if(exhausted)break;
+    }
+    if(firstImages.size!==definitions.length){
+      record.strategies=definitions.filter(d=>samples.get(d.label).kernels.length).map(d=>{
+        const bucket=samples.get(d.label);
+        return {label:d.label,parallel:d.parallel,simd:d.simd,kernel:summarize(bucket.kernels),wall:summarize(bucket.walls)};
+      });
+      record.status='skipped';
+      record.note='Batch time budget exhausted before all four strategies were measured.';
+      return record;
+    }
+    record.psnrDb=(job.mode===5&&noiseDensity>0)?psnr(image,baseline):null;
+    record.strategies=definitions.map(d=>{
+      const bucket=samples.get(d.label);
+      return {label:d.label,parallel:d.parallel,simd:d.simd,kernel:summarize(bucket.kernels),wall:summarize(bucket.walls)};
+    });
     const scalar=record.strategies[0],simd=record.strategies[1];
     for(const s of record.strategies){
       s.speedup=speedup(scalar.wall.medianMs,s.wall.medianMs);
